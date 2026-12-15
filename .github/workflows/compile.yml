@@ -1,0 +1,46 @@
+name: Compile CLEO script
+
+on:
+  workflow_dispatch:
+
+jobs:
+  compile:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download Sanny Builder
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri "https://github.com/sannybuilder/dev/releases/download/v4.2.0/SannyBuilder-v4.2.0.zip" -OutFile sanny.zip
+          Expand-Archive sanny.zip -DestinationPath sanny
+          Write-Host "--- mode.xml files and mobile modes ---"
+          Get-ChildItem sanny -Recurse -Filter mode.xml | ForEach-Object {
+            Write-Host $_.FullName
+            Select-String -Path $_.FullName -Pattern 'mobile' | ForEach-Object { Write-Host $_.Line }
+          }
+
+      - name: Compile script
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          $exe = (Get-ChildItem sanny -Recurse -Filter sanny.exe | Select-Object -First 1).FullName
+          Write-Host "Using $exe"
+          $p = Start-Process -FilePath $exe -ArgumentList "--compile","$PWD\GangOverflow.txt","$PWD\out\GangOverflow.csa","--game","sa_mobile" -Wait -PassThru
+          Write-Host "exit code: $($p.ExitCode)"
+          Write-Host "--- compile.log files ---"
+          Get-ChildItem . -Recurse -Filter compile.log | ForEach-Object {
+            Write-Host "== $($_.FullName)"
+            Get-Content $_.FullName
+          }
+          Write-Host "--- out folder ---"
+          Get-ChildItem out
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: GangOverflowCLEO
+          path: |
+            out/
+            **/compile.log
