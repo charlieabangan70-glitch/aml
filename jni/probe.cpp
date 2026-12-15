@@ -49,13 +49,13 @@ static uint32_t CountSymbols(uintptr_t hash, uintptr_t gnuHash)
 int DumpSymbols(uintptr_t base, const char* outPath, const char* const* keywords, int nKeywords)
 {
     const Ehdr* eh = (const Ehdr*)base;
-    if (!base || memcmp(eh->e_ident, ELFMAG, SELFMAG) != 0) return -1;
+    if (!base || memcmp(eh->e_ident, ELFMAG, SELFMAG) != 0) return -2;
 
     const Phdr* ph = (const Phdr*)(base + eh->e_phoff);
     const Dyn* dyn = NULL;
     for (int i = 0; i < eh->e_phnum; ++i)
         if (ph[i].p_type == PT_DYNAMIC) { dyn = (const Dyn*)(base + ph[i].p_vaddr); break; }
-    if (!dyn) return -1;
+    if (!dyn) return -3;
 
     uintptr_t symtab = 0, strtab = 0, hash = 0, gnuHash = 0;
     for (const Dyn* d = dyn; d->d_tag != DT_NULL; ++d)
@@ -68,11 +68,11 @@ int DumpSymbols(uintptr_t base, const char* outPath, const char* const* keywords
             case DT_GNU_HASH: gnuHash = Fix(base, d->d_un.d_ptr); break;
         }
     }
-    if (!symtab || !strtab) return -1;
+    if (!symtab || !strtab) return -4;
 
     uint32_t count = CountSymbols(hash, gnuHash);
     FILE* f = fopen(outPath, "w");
-    if (!f) return -1;
+    if (!f) return -5;
 
     fprintf(f, "base=0x%lx dynsym_count=%u\n", (unsigned long)base, count);
     fprintf(f, "name\toffset\tsize\n");
