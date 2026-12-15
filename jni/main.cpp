@@ -3,6 +3,7 @@
 // libGTASA.so symbols related to groups / car-entering.
 #include <mod/amlmod.h>
 #include <mod/logger.h>
+#include <mod/config.h>
 #include "probe.h"
 
 MYMODCFG(net.gangoverflow.probe, GangOverflowProbe, 0.1, you)
