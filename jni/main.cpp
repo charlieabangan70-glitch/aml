@@ -19,14 +19,16 @@ extern "C" void OnModLoad()
     };
     const int n = sizeof(keywords) / sizeof(keywords[0]);
 
+    // Write to every location we can; whichever works, you can find.
     const char* outputs[] = {
+        "/storage/emulated/0/android_unprotected/data/com.rockstargames.gtasa/GangOverflowProbe.txt",
+        "/storage/emulated/0/android_unprotected/data/com.rockstargames.gtasa/files/GangOverflowProbe.txt",
         "/storage/emulated/0/Android/data/com.rockstargames.gtasa/files/GangOverflowProbe.txt",
         "/storage/emulated/0/GangOverflowProbe.txt"
     };
-    for (int i = 0; i < 2; ++i)
+    for (int i = 0; i < 4; ++i)
     {
         int written = DumpSymbols(base, outputs[i], keywords, n);
         logger->Info("GangOverflowProbe: %s -> %d symbols", outputs[i], written);
-        if (written >= 0) break;
     }
 }
