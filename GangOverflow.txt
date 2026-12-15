@@ -1,0 +1,307 @@
+{$CLEO .csa}
+
+const MAX_EXTRAS = 12
+const RECRUIT_MS = 1500
+const SEARCH_RADIUS = 30.0
+
+int extras[12]
+int extraCar[12]
+int isDriver[12]
+int extraCount = 0
+int aimTimer = 0
+int aimPed = -1
+
+while true
+    wait 250
+    if Player.Defined($PLAYER_CHAR)
+    then
+        0@ = Player.Actor($PLAYER_CHAR)
+        gosub @CleanDead
+        gosub @TryRecruit
+        gosub @HandleExtras
+    end
+end
+
+:CleanDead
+1@ = 0
+while 1@ < extraCount
+    2@ = extras[1@]
+    if or
+        not Actor.Defined(2@)
+        Actor.Dead(2@)
+    then
+        gosub @RemoveExtra
+    else
+        1@ += 1
+    end
+end
+return
+
+:RemoveExtra
+3@ = 1@
+while 3@ < extraCount
+    4@ = 3@ + 1
+    extras[3@] = extras[4@]
+    extraCar[3@] = extraCar[4@]
+    isDriver[3@] = isDriver[4@]
+    3@ += 1
+end
+extraCount -= 1
+return
+
+:TryRecruit
+if extraCount >= MAX_EXTRAS
+then
+    return
+end
+
+5@ = Group.GetSize(Player.Group($PLAYER_CHAR))
+if 5@ < 7
+then
+    aimTimer = 0
+    return
+end
+
+Actor.StoreClosest(0@, 6@, 7@)
+if 7@ == -1
+then
+    aimTimer = 0
+    return
+end
+
+if Player.AimingAtActor($PLAYER_CHAR, 7@)
+then
+    gosub @IsGrove
+    if 27@ == 1
+    then
+        if not Actor.InGroup(7@)
+        then
+            if 7@ == aimPed
+            then
+                aimTimer += 250
+            else
+                aimPed = 7@
+                aimTimer = 0
+            end
+            if aimTimer >= RECRUIT_MS
+            then
+                gosub @AddExtra
+                aimTimer = 0
+                aimPed = -1
+            end
+            return
+        end
+    end
+end
+
+aimTimer = 0
+aimPed = -1
+return
+
+:IsGrove
+if or
+    Actor.Model(7@) == #FAM1
+    Actor.Model(7@) == #FAM2
+    Actor.Model(7@) == #FAM3
+    Actor.Model(7@) == #SWEET
+    Actor.Model(7@) == #RYDER
+    Actor.Model(7@) == #SMOKE
+then
+    27@ = 1
+else
+    27@ = 0
+end
+return
+
+:AddExtra
+extras[extraCount] = 7@
+extraCar[extraCount] = -1
+isDriver[extraCount] = 0
+extraCount += 1
+Actor.MarkAsMissionChar(7@)
+Actor.GiveWeapon(7@, 22, 200)
+return
+
+:HandleExtras
+if extraCount == 0
+then
+    return
+end
+
+if Actor.Driving(0@)
+then
+    8@ = Actor.CurrentCar(0@)
+    gosub @CountFreeSeats
+else
+    8@ = -1
+end
+
+10@ = 0
+1@ = 0
+while 1@ < extraCount
+    2@ = extras[1@]
+    if 8@ == -1
+    then
+        gosub @ExtraOnFoot
+    else
+        gosub @ExtraPlayerInCar
+    end
+    1@ += 1
+end
+return
+
+:ExtraOnFoot
+if Actor.Driving(2@)
+then
+    gosub @DriveFollow
+else
+    extraCar[1@] = -1
+    isDriver[1@] = 0
+    if not Actor.InRangeOfActor(2@, 0@, 4.0)
+    then
+        Task.GoToChar(2@, 0@, -1, 3.0)
+    end
+end
+return
+
+:ExtraPlayerInCar
+if Actor.Driving(2@)
+then
+    11@ = Actor.CurrentCar(2@)
+    if 11@ <> 8@
+    then
+        gosub @DriveFollow
+    end
+    return
+end
+
+if extraCar[1@] == 8@
+then
+    10@ += 1
+    return
+end
+
+if extraCar[1@] <> -1
+then
+    if Car.Defined(extraCar[1@])
+    then
+        return
+    end
+end
+
+if 10@ < 9@
+then
+    extraCar[1@] = 8@
+    isDriver[1@] = 0
+    Task.EnterCarAsPassenger(2@, 8@, 10000, -1)
+    10@ += 1
+else
+    gosub @FindFriendlyCar
+    if 19@ <> -1
+    then
+        extraCar[1@] = 19@
+        isDriver[1@] = 0
+        Task.EnterCarAsPassenger(2@, 19@, 10000, -1)
+    else
+        gosub @StealCar
+    end
+end
+return
+
+:CountFreeSeats
+12@ = Car.GetMaximumNumberOfPassengers(8@)
+13@ = Car.GetNumberOfPassengers(8@)
+9@ = 12@ - 13@
+if 9@ < 0
+then
+    9@ = 0
+end
+return
+
+:FindFriendlyCar
+19@ = -1
+20@ = 0
+while 20@ < extraCount
+    if isDriver[20@] == 1
+    then
+        21@ = extraCar[20@]
+        if 21@ <> -1
+        then
+            if Car.Defined(21@)
+            then
+                if 21@ <> 8@
+                then
+                    22@ = Car.GetMaximumNumberOfPassengers(21@)
+                    23@ = Car.GetNumberOfPassengers(21@)
+                    24@ = 0
+                    25@ = 0
+                    while 25@ < extraCount
+                        if extraCar[25@] == 21@
+                        then
+                            if isDriver[25@] == 0
+                            then
+                                if not Actor.InCar(extras[25@], 21@)
+                                then
+                                    24@ += 1
+                                end
+                            end
+                        end
+                        25@ += 1
+                    end
+                    26@ = 22@ - 23@
+                    26@ -= 24@
+                    if 26@ > 0
+                    then
+                        19@ = 21@
+                        return
+                    end
+                end
+            end
+        end
+    end
+    20@ += 1
+end
+return
+
+:StealCar
+00A0: store_actor 2@ position_to 14@ 15@ 16@
+17@ = Car.GetRandomInSphereNoSave(14@, 15@, 16@, SEARCH_RADIUS, 0, 1)
+
+if 17@ == -1
+then
+    Task.GoToChar(2@, 0@, -1, 3.0)
+    return
+end
+if 17@ == 8@
+then
+    return
+end
+
+29@ = 0
+while 29@ < extraCount
+    if extraCar[29@] == 17@
+    then
+        return
+    end
+    29@ += 1
+end
+
+extraCar[1@] = 17@
+isDriver[1@] = 1
+Task.EnterCarAsDriver(2@, 17@, 10000)
+return
+
+:DriveFollow
+18@ = Actor.CurrentCar(2@)
+28@ = Car.Driver(18@)
+if 28@ == 2@
+then
+    if 8@ <> -1
+    then
+        Task.CarMission(2@, 18@, 8@, 6, 30.0, 0, 1)
+    else
+        00A0: store_actor 0@ position_to 14@ 15@ 16@
+        Task.CarDriveToCoord(2@, 18@, 14@, 15@, 16@, 20.0, 0, 0, 1)
+    end
+end
+return
