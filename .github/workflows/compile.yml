@@ -15,11 +15,6 @@ jobs:
         run: |
           Invoke-WebRequest -Uri "https://github.com/sannybuilder/dev/releases/download/v4.2.0/SannyBuilder-v4.2.0.zip" -OutFile sanny.zip
           Expand-Archive sanny.zip -DestinationPath sanny
-          Write-Host "--- mode.xml files and mobile modes ---"
-          Get-ChildItem sanny -Recurse -Filter mode.xml | ForEach-Object {
-            Write-Host $_.FullName
-            Select-String -Path $_.FullName -Pattern 'mobile' | ForEach-Object { Write-Host $_.Line }
-          }
 
       - name: Compile script
         shell: pwsh
@@ -27,14 +22,26 @@ jobs:
           New-Item -ItemType Directory -Force out | Out-Null
           $exe = (Get-ChildItem sanny -Recurse -Filter sanny.exe | Select-Object -First 1).FullName
           Write-Host "Using $exe"
-          $p = Start-Process -FilePath $exe -ArgumentList "--compile","$PWD\GangOverflow.txt","$PWD\out\GangOverflow.csa","--game","sa_mobile" -Wait -PassThru
+          $p = Start-Process -FilePath $exe -ArgumentList "--compile","$PWD\GangOverflow.txt","$PWD\out\GangOverflow.csa","--mode","sa_sbl" -Wait -PassThru
           Write-Host "exit code: $($p.ExitCode)"
-          Write-Host "--- compile.log files ---"
-          Get-ChildItem . -Recurse -Filter compile.log | ForEach-Object {
-            Write-Host "== $($_.FullName)"
-            Get-Content $_.FullName
+          $log = Get-ChildItem . -Recurse -Filter compile.log | Select-Object -First 1
+          $bad = $true
+          if ($log) {
+            Write-Host "--- compile.log ---"
+            $text = Get-Content $log.FullName -Raw
+            Write-Host $text
+            Write-Host "--- end of compile.log ---"
+            $bad = ($text -match '(?i)error')
+          } else {
+            Write-Host "No compile.log found. Treating as success if the output file exists."
+            $bad = -not (Test-Path out\GangOverflow.csa)
           }
-          Write-Host "--- out folder ---"
+          if ($bad) {
+            Remove-Item out\GangOverflow.csa -ErrorAction SilentlyContinue
+            Write-Host "RESULT: COMPILE FAILED (see the log above). The .csa was removed so a broken one can't be used."
+            exit 1
+          }
+          Write-Host "RESULT: COMPILE OK"
           Get-ChildItem out
 
       - uses: actions/upload-artifact@v4
@@ -44,3 +51,5 @@ jobs:
           path: |
             out/
             **/compile.log
+          if-no-files-found: ignore
+concurrency:
