@@ -1,307 +1,443 @@
 {$CLEO .csa}
 
-const MAX_EXTRAS = 12
-const RECRUIT_MS = 1500
-const SEARCH_RADIUS = 30.0
+script_name "GANGOVR"
 
-int extras[12]
-int extraCar[12]
-int isDriver[12]
+// ============================================================
+// GangOverflow - GTA SA Android 2.00 (CLEO .csa)
+//
+// Aim at a Grove gang member for 1.5 seconds while your group is
+// already full -> they become an "extra" follower (up to 5).
+// Extras follow you on foot, ride in your car if a seat is free,
+// otherwise ride as passengers with another extra who stole a car,
+// and only if no such car exists do they steal a nearby car.
+// They never take your own car. Passengers drive-by at enemies.
+//
+// extraCar[i]:  -1      = no car
+//               >= 0    = car handle, extra is a PASSENGER
+//               <= -2   = extra is the DRIVER of car (-value - 2)
+// ============================================================
+
+int extras[5]
+int extraCar[5]
 int extraCount = 0
 int aimTimer = 0
 int aimPed = -1
+int lastPcar = -1
+
+wait 3000
 
 while true
     wait 250
-    if Player.Defined($PLAYER_CHAR)
-    then
-        0@ = Player.Actor($PLAYER_CHAR)
-        gosub @CleanDead
-        gosub @TryRecruit
-        gosub @HandleExtras
-    end
-end
 
-:CleanDead
-1@ = 0
-while 1@ < extraCount
-    2@ = extras[1@]
-    if or
-        not Actor.Defined(2@)
-        Actor.Dead(2@)
+    if
+        not is_player_playing 0
     then
-        gosub @RemoveExtra
+        continue
+    end
+
+    // ---- player's car (or -1 when on foot) ----
+    int pcar = -1
+    if
+        is_char_sitting_in_any_car $scplayer
+    then
+        pcar = store_car_char_is_in_no_save $scplayer
     else
-        1@ += 1
+        TimerA = 0
     end
-end
-return
 
-:RemoveExtra
-3@ = 1@
-while 3@ < extraCount
-    4@ = 3@ + 1
-    extras[3@] = extras[4@]
-    extraCar[3@] = extraCar[4@]
-    isDriver[3@] = isDriver[4@]
-    3@ += 1
-end
-extraCount -= 1
-return
-
-:TryRecruit
-if extraCount >= MAX_EXTRAS
-then
-    return
-end
-
-5@ = Group.GetSize(Player.Group($PLAYER_CHAR))
-if 5@ < 7
-then
-    aimTimer = 0
-    return
-end
-
-Actor.StoreClosest(0@, 6@, 7@)
-if 7@ == -1
-then
-    aimTimer = 0
-    return
-end
-
-if Player.AimingAtActor($PLAYER_CHAR, 7@)
-then
-    gosub @IsGrove
-    if 27@ == 1
+    // slow gate: tasks are only re-issued every 2 seconds
+    int refresh = 0
+    if
+        TimerB > 2000
     then
-        if not Actor.InGroup(7@)
+        TimerB = 0
+        refresh = 1
+    end
+
+    // ---- remove dead / missing extras ----
+    int d = 0
+    while d < extraCount
+        int dped = extras[d]
+        if or
+            not does_char_exist dped
+            is_char_dead dped
         then
-            if 7@ == aimPed
-            then
-                aimTimer += 250
-            else
-                aimPed = 7@
-                aimTimer = 0
-            end
-            if aimTimer >= RECRUIT_MS
-            then
-                gosub @AddExtra
-                aimTimer = 0
-                aimPed = -1
-            end
-            return
+            extraCount -= 1
+            extras[d] = extras[extraCount]
+            extraCar[d] = extraCar[extraCount]
+        else
+            d += 1
         end
     end
-end
 
-aimTimer = 0
-aimPed = -1
-return
-
-:IsGrove
-if or
-    Actor.Model(7@) == #FAM1
-    Actor.Model(7@) == #FAM2
-    Actor.Model(7@) == #FAM3
-    Actor.Model(7@) == #SWEET
-    Actor.Model(7@) == #RYDER
-    Actor.Model(7@) == #SMOKE
-then
-    27@ = 1
-else
-    27@ = 0
-end
-return
-
-:AddExtra
-extras[extraCount] = 7@
-extraCar[extraCount] = -1
-isDriver[extraCount] = 0
-extraCount += 1
-Actor.MarkAsMissionChar(7@)
-Actor.GiveWeapon(7@, 22, 200)
-return
-
-:HandleExtras
-if extraCount == 0
-then
-    return
-end
-
-if Actor.Driving(0@)
-then
-    8@ = Actor.CurrentCar(0@)
-    gosub @CountFreeSeats
-else
-    8@ = -1
-end
-
-10@ = 0
-1@ = 0
-while 1@ < extraCount
-    2@ = extras[1@]
-    if 8@ == -1
+    // ---- player changed car: release extras tied to the old one ----
+    if
+        pcar <> lastPcar
     then
-        gosub @ExtraOnFoot
-    else
-        gosub @ExtraPlayerInCar
-    end
-    1@ += 1
-end
-return
-
-:ExtraOnFoot
-if Actor.Driving(2@)
-then
-    gosub @DriveFollow
-else
-    extraCar[1@] = -1
-    isDriver[1@] = 0
-    if not Actor.InRangeOfActor(2@, 0@, 4.0)
-    then
-        Task.GoToChar(2@, 0@, -1, 3.0)
-    end
-end
-return
-
-:ExtraPlayerInCar
-if Actor.Driving(2@)
-then
-    11@ = Actor.CurrentCar(2@)
-    if 11@ <> 8@
-    then
-        gosub @DriveFollow
-    end
-    return
-end
-
-if extraCar[1@] == 8@
-then
-    10@ += 1
-    return
-end
-
-if extraCar[1@] <> -1
-then
-    if Car.Defined(extraCar[1@])
-    then
-        return
-    end
-end
-
-if 10@ < 9@
-then
-    extraCar[1@] = 8@
-    isDriver[1@] = 0
-    Task.EnterCarAsPassenger(2@, 8@, 10000, -1)
-    10@ += 1
-else
-    gosub @FindFriendlyCar
-    if 19@ <> -1
-    then
-        extraCar[1@] = 19@
-        isDriver[1@] = 0
-        Task.EnterCarAsPassenger(2@, 19@, 10000, -1)
-    else
-        gosub @StealCar
-    end
-end
-return
-
-:CountFreeSeats
-12@ = Car.GetMaximumNumberOfPassengers(8@)
-13@ = Car.GetNumberOfPassengers(8@)
-9@ = 12@ - 13@
-if 9@ < 0
-then
-    9@ = 0
-end
-return
-
-:FindFriendlyCar
-19@ = -1
-20@ = 0
-while 20@ < extraCount
-    if isDriver[20@] == 1
-    then
-        21@ = extraCar[20@]
-        if 21@ <> -1
+        if
+            lastPcar >= 0
         then
-            if Car.Defined(21@)
-            then
-                if 21@ <> 8@
+            int r = 0
+            while r < extraCount
+                if
+                    extraCar[r] == lastPcar
                 then
-                    22@ = Car.GetMaximumNumberOfPassengers(21@)
-                    23@ = Car.GetNumberOfPassengers(21@)
-                    24@ = 0
-                    25@ = 0
-                    while 25@ < extraCount
-                        if extraCar[25@] == 21@
-                        then
-                            if isDriver[25@] == 0
-                            then
-                                if not Actor.InCar(extras[25@], 21@)
-                                then
-                                    24@ += 1
-                                end
-                            end
-                        end
-                        25@ += 1
-                    end
-                    26@ = 22@ - 23@
-                    26@ -= 24@
-                    if 26@ > 0
+                    extraCar[r] = -1
+                    int rped = extras[r]
+                    if
+                        is_char_in_any_car rped
                     then
-                        19@ = 21@
-                        return
+                        task_leave_any_car rped
+                    end
+                end
+                r += 1
+            end
+        end
+        lastPcar = pcar
+    end
+
+    // ---- recruit beyond the group limit ----
+    if
+        extraCount < 5
+    then
+        int group = get_player_group 0
+        int leaders = 0
+        int members = 0
+        leaders, members = get_group_size group
+        members += leaders
+
+        int found = 0
+        int cand = -1
+        if
+            members >= 8
+        then
+            float cx, cy, cz
+            cx, cy, cz = get_char_coordinates $scplayer
+            cand = get_random_char_in_sphere cx cy cz 25.0 false true false
+        end
+
+        if
+            cand >= 0
+        then
+            if and
+                not is_group_member cand group
+                is_player_targetting_char 0 cand
+            then
+                // Grove Street models: FAM1 FAM2 FAM3 SMOKE SWEET RYDER
+                if or
+                    is_char_model cand 105
+                    is_char_model cand 106
+                    is_char_model cand 107
+                    is_char_model cand 269
+                    is_char_model cand 270
+                    is_char_model cand 271
+                then
+                    found = 1
+                    int k = 0
+                    while k < extraCount
+                        if
+                            extras[k] == cand
+                        then
+                            found = 0
+                        end
+                        k += 1
                     end
                 end
             end
         end
+
+        if
+            found == 1
+        then
+            if
+                aimPed == cand
+            then
+                aimTimer += 250
+            else
+                aimPed = cand
+                aimTimer = 0
+            end
+            if
+                aimTimer >= 1500
+            then
+                extras[extraCount] = cand
+                extraCar[extraCount] = -1
+                extraCount += 1
+                give_weapon_to_char cand 28 300
+                set_char_keep_task cand true
+                print_help_string "Gang member joined your overflow crew"
+                aimTimer = 0
+                aimPed = -1
+            end
+        else
+            aimTimer = 0
+            aimPed = -1
+        end
     end
-    20@ += 1
-end
-return
 
-:StealCar
-00A0: store_actor 2@ position_to 14@ 15@ 16@
-17@ = Car.GetRandomInSphereNoSave(14@, 15@, 16@, SEARCH_RADIUS, 0, 1)
-
-if 17@ == -1
-then
-    Task.GoToChar(2@, 0@, -1, 3.0)
-    return
-end
-if 17@ == 8@
-then
-    return
-end
-
-29@ = 0
-while 29@ < extraCount
-    if extraCar[29@] == 17@
+    // ---- seats left in the player's car ----
+    int free = 0
+    int sent = 0
+    if
+        pcar >= 0
     then
-        return
+        int maxp = get_maximum_number_of_passengers pcar
+        int nowp = get_number_of_passengers pcar
+        free = maxp - nowp
     end
-    29@ += 1
+
+    // ---- behaviour of every extra ----
+    int i = 0
+    while i < extraCount
+        int ped = extras[i]
+        int st = extraCar[i]
+        int car = st
+        if
+            st <= -2
+        then
+            car = 0 - st
+            car -= 2
+        end
+
+        // forget a car that no longer exists
+        if
+            car >= 0
+        then
+            if or
+                not does_vehicle_exist car
+                is_car_dead car
+            then
+                extraCar[i] = -1
+                st = -1
+                car = -1
+            end
+        end
+
+        if
+            pcar < 0
+        then
+            // ===== player on foot =====
+            if
+                is_char_in_any_car ped
+            then
+                if
+                    locate_char_any_means_char_3d ped $scplayer 12.0 12.0 12.0 false
+                then
+                    task_leave_any_car ped
+                    if
+                        car >= 0
+                    then
+                        mark_car_as_no_longer_needed car
+                    end
+                    extraCar[i] = -1
+                else
+                    if
+                        refresh == 1
+                    then
+                        if
+                            st <= -2
+                        then
+                            float px, py, pz
+                            px, py, pz = get_char_coordinates $scplayer
+                            task_car_drive_to_coord ped car px py pz 20.0 0 -1 2
+                        end
+                    end
+                end
+            else
+                extraCar[i] = -1
+                if
+                    refresh == 1
+                then
+                    if
+                        not locate_char_any_means_char_3d ped $scplayer 6.0 6.0 6.0 false
+                    then
+                        task_follow_footsteps ped $scplayer
+                    end
+                end
+            end
+        else
+            // ===== player is in a car =====
+            if
+                TimerA > 2000
+            then
+                if
+                    is_char_in_car ped pcar
+                then
+                    // already riding with the player
+                    extraCar[i] = pcar
+                else
+                    if
+                        car == pcar
+                    then
+                        // on the way to the player's car
+                        sent += 1
+                        if
+                            refresh == 1
+                        then
+                            task_enter_car_as_passenger ped pcar 10000 -1
+                        end
+                    else
+                        if
+                            car >= 0
+                        then
+                            // assigned to another car (stolen or friendly)
+                            if
+                                is_char_in_car ped car
+                            then
+                                if
+                                    st <= -2
+                                then
+                                    if
+                                        refresh == 1
+                                    then
+                                        if
+                                            locate_char_any_means_char_3d ped $scplayer 40.0 40.0 40.0 false
+                                        then
+                                            task_car_mission ped car pcar 53 40.0 2
+                                        else
+                                            task_car_mission ped car pcar 52 40.0 2
+                                        end
+                                    end
+                                end
+                            else
+                                if
+                                    refresh == 1
+                                then
+                                    if
+                                        st <= -2
+                                    then
+                                        task_enter_car_as_driver ped car 10000
+                                    else
+                                        task_enter_car_as_passenger ped car 10000 -1
+                                    end
+                                end
+                            end
+                        else
+                            // not assigned to any car yet
+                            if
+                                is_char_in_any_car ped
+                            then
+                                task_leave_any_car ped
+                            else
+                                if
+                                    sent < free
+                                then
+                                    // 1) a seat is free in the player's car
+                                    extraCar[i] = pcar
+                                    sent += 1
+                                    task_enter_car_as_passenger ped pcar 10000 -1
+                                else
+                                    // 2) ride as passenger with an extra who already drives a car
+                                    int fc = -1
+                                    int j = 0
+                                    while j < extraCount
+                                        if
+                                            extraCar[j] <= -2
+                                        then
+                                            int c2 = 0 - extraCar[j]
+                                            c2 -= 2
+                                            if and
+                                                c2 <> pcar
+                                                does_vehicle_exist c2
+                                            then
+                                                int seats = get_maximum_number_of_passengers c2
+                                                int pk = get_number_of_passengers c2
+                                                seats -= pk
+                                                int k2 = 0
+                                                while k2 < extraCount
+                                                    if
+                                                        extraCar[k2] == c2
+                                                    then
+                                                        pk = extras[k2]
+                                                        if
+                                                            not is_char_in_car pk c2
+                                                        then
+                                                            seats -= 1
+                                                        end
+                                                    end
+                                                    k2 += 1
+                                                end
+                                                if
+                                                    seats > 0
+                                                then
+                                                    fc = c2
+                                                end
+                                            end
+                                        end
+                                        j += 1
+                                    end
+
+                                    if
+                                        fc >= 0
+                                    then
+                                        extraCar[i] = fc
+                                        task_enter_car_as_passenger ped fc 10000 -1
+                                    else
+                                        // 3) steal a nearby car (never the player's, never one already claimed)
+                                        float sx, sy, sz
+                                        sx, sy, sz = get_char_coordinates ped
+                                        int c3 = get_random_car_in_sphere_no_save sx sy sz 30.0 -1
+                                        if
+                                            c3 >= 0
+                                        then
+                                            if
+                                                c3 <> pcar
+                                            then
+                                                int claimed = 0
+                                                int m = 0
+                                                while m < extraCount
+                                                    int mc = extraCar[m]
+                                                    if
+                                                        mc <= -2
+                                                    then
+                                                        mc = 0 - mc
+                                                        mc -= 2
+                                                    end
+                                                    if
+                                                        mc == c3
+                                                    then
+                                                        claimed = 1
+                                                    end
+                                                    m += 1
+                                                end
+                                                if
+                                                    claimed == 0
+                                                then
+                                                    int enc = 0 - c3
+                                                    enc -= 2
+                                                    extraCar[i] = enc
+                                                    task_enter_car_as_driver ped c3 10000
+                                                end
+                                            end
+                                        end
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+
+            // ---- drive-by: seated passengers shoot at nearby enemies ----
+            if
+                refresh == 1
+            then
+                if
+                    is_char_in_any_car ped
+                then
+                    int cur = extraCar[i]
+                    if
+                        cur > -2
+                    then
+                        int side = i & 1
+                        task_drive_by ped -1 -1 0.0 0.0 0.0 100.0 8 side 100
+                    end
+                end
+            end
+        end
+
+        i += 1
+    end
 end
 
-extraCar[1@] = 17@
-isDriver[1@] = 1
-Task.EnterCarAsDriver(2@, 17@, 10000)
-return
-
-:DriveFollow
-18@ = Actor.CurrentCar(2@)
-28@ = Car.Driver(18@)
-if 28@ == 2@
-then
-    if 8@ <> -1
-    then
-        Task.CarMission(2@, 18@, 8@, 6, 30.0, 0, 1)
-    else
-        00A0: store_actor 0@ position_to 14@ 15@ 16@
-                00A7: car 18@ drive_to 14@ 15@ 16@
-    end
-end
-return
+terminate_this_script
